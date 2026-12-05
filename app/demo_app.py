@@ -1,11 +1,17 @@
 """TrustSkin AI — Interactive Streamlit Demonstration Prototype (CS320 Fall 2026, P08).
 
+Works both locally (with `checkpoints/`, `data/derm/`, `outputs/`) and on Streamlit Community Cloud
+(auto-downloads trained weights from Hugging Face Hub `sikandar6858/trustskin-ai-weights` and uses
+the bundled sample lesions & benchmark JSONs in `backend/assets/`).
+
 Run locally with:
     python -m streamlit run app/demo_app.py
 """
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +33,7 @@ from trustskin.models.uncertainty_cnn import enable_mc_dropout
 from trustskin.uncertainty import mutual_information, predictive_entropy
 from trustskin.utils import get_device, load_config
 
+HF_MODEL_REPO = os.getenv("HF_MODEL_REPO", "sikandar6858/trustskin-ai-weights")
 SHORT_CODES = ["MEL", "NV", "BCC", "AKIEC", "BKL", "DF", "VASC"]
 MALIGNANT_INDICES = {0, 2}
 
@@ -35,9 +42,9 @@ MODEL_PRESETS = {
         "mode": "ensemble",
         "config": "configs/abl_r3s_resnet_sqrtw_aug.yaml",
         "members": [
-            ("checkpoints/abl_r3s_resnet_sqrtw_aug_best.pt", 1.1405),
-            ("checkpoints/r3s_seed43_best.pt", 1.2377),
-            ("checkpoints/r3s_seed44_best.pt", 1.1245),
+            ("abl_r3s_resnet_sqrtw_aug_best.pt", 1.1405),
+            ("r3s_seed43_best.pt", 1.2377),
+            ("r3s_seed44_best.pt", 1.1245),
         ],
         "temperature": 1.0,
         "mc_default": 1,
@@ -47,38 +54,20 @@ MODEL_PRESETS = {
     "TrustSkin AI — R3s ResNet18-MC (Sqrt Weights, Calibrated)": {
         "mode": "single",
         "config": "configs/abl_r3s_resnet_sqrtw_aug.yaml",
-        "checkpoint": "checkpoints/abl_r3s_resnet_sqrtw_aug_best.pt",
+        "checkpoint": "abl_r3s_resnet_sqrtw_aug_best.pt",
         "temperature": 1.1405,
         "mc_default": 25,
         "supports_mc": True,
         "summary": "Acc 78.84% | Bal Acc 70.37% | Macro F1 70.72% | ECE 0.0486 | AURC 0.0626",
     },
-    "TrustSkin AI — R3 ResNet18-MC (Linear Weights, Calibrated)": {
-        "mode": "single",
-        "config": "configs/resnet18_mc.yaml",
-        "checkpoint": "checkpoints/resnet18_mc_best.pt",
-        "temperature": 1.2060,
-        "mc_default": 25,
-        "supports_mc": True,
-        "summary": "Acc 77.25% | Bal Acc 73.98% | Macro F1 70.08% | ECE 0.0587 | AURC 0.0754",
-    },
     "CS320 Reference — Baseline CNN (Scratch)": {
         "mode": "single",
         "config": "configs/baseline_cnn.yaml",
-        "checkpoint": "checkpoints/baseline_cnn_best.pt",
+        "checkpoint": "baseline_cnn_best.pt",
         "temperature": 1.0000,
         "mc_default": 1,
         "supports_mc": False,
         "summary": "Acc 66.07% | Bal Acc 30.85% | Macro F1 34.61% | ECE 0.0546 | AURC 0.1334",
-    },
-    "Ablation — Improved MC-CNN (Scratch + Weighted CE)": {
-        "mode": "single",
-        "config": "configs/improved_mc_cnn.yaml",
-        "checkpoint": "checkpoints/improved_mc_cnn_best.pt",
-        "temperature": 0.9646,
-        "mc_default": 25,
-        "supports_mc": True,
-        "summary": "Acc 49.93% | Bal Acc 44.23% | Macro F1 34.28% | ECE 0.0770 | AURC 0.2511",
     },
 }
 
@@ -87,6 +76,20 @@ st.set_page_config(
     page_icon="🩺",
     layout="wide",
 )
+
+
+def _resolve_checkpoint(filename: str) -> Path | None:
+    """Use local checkpoints/<filename> if present, otherwise download from HF Hub."""
+    local_path = PROJECT_ROOT / "checkpoints" / filename
+    if local_path.exists():
+        return local_path
+    try:
+        from huggingface_hub import hf_hub_download
+
+        downloaded = hf_hub_download(repo_id=HF_MODEL_REPO, filename=filename)
+        return Path(downloaded)
+    except Exception:
+        return None
 
 
 @st.cache_resource
@@ -103,10 +106,10 @@ def load_model_bundle(preset_name: str):
     if spec["mode"] == "ensemble":
         models_and_temps = []
         all_loaded = True
-        for ckpt_rel, temp in spec["members"]:
+        for ckpt_name, temp in spec["members"]:
             m = build_model(model_cfg).to(device)
-            ckpt_file = PROJECT_ROOT / ckpt_rel
-            if ckpt_file.exists():
+            ckpt_file = _resolve_checkpoint(ckpt_name)
+            if ckpt_file is not None and ckpt_file.exists():
                 ckpt = torch.load(ckpt_file, map_location=device, weights_only=False)
                 m.load_state_dict(ckpt["model_state_dict"])
             else:
@@ -116,9 +119,9 @@ def load_model_bundle(preset_name: str):
         return models_and_temps, cfg, device, all_loaded
 
     model = build_model(model_cfg).to(device)
-    ckpt_file = PROJECT_ROOT / spec["checkpoint"]
+    ckpt_file = _resolve_checkpoint(spec["checkpoint"])
     loaded = False
-    if ckpt_file.exists():
+    if ckpt_file is not None and ckpt_file.exists():
         ckpt = torch.load(ckpt_file, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
         loaded = True
@@ -127,52 +130,76 @@ def load_model_bundle(preset_name: str):
 
 @st.cache_data
 def get_test_case_presets() -> dict[str, dict]:
-    """Curate real held-out MedIMeta test lesions (clear, malignant, rare, and ambiguous)."""
+    """Load curated held-out MedIMeta test lesions from local data/derm or bundled cloud assets."""
+    # Cloud-safe bundled samples first if data/derm is absent
+    bundled_dir = PROJECT_ROOT / "backend" / "assets" / "samples"
+    manifest_file = bundled_dir / "manifest.json"
     derm_dir = PROJECT_ROOT / "data" / "derm"
     ens_csv = PROJECT_ROOT / "outputs" / "tables" / "deep_ensemble_test_predictions.csv"
-    fallback_csv = PROJECT_ROOT / "outputs" / "tables" / "resnet18_mc_test_predictions.csv"
-    pred_csv = ens_csv if ens_csv.exists() else fallback_csv
-    if not (derm_dir / "info.yaml").exists() or not pred_csv.exists():
-        return {}
 
-    ds = LocalMedIMetaDataset(derm_dir, task_name="disease category", split="test")
-    df = pd.read_csv(pred_csv)
+    if (derm_dir / "info.yaml").exists() and ens_csv.exists():
+        ds = LocalMedIMetaDataset(derm_dir, task_name="disease category", split="test")
+        df = pd.read_csv(ens_csv)
+        presets: dict[str, dict] = {}
+        queries = [
+            ("Clear Benign Nevus (High Confidence)", df[(df["true_label"] == 1) & (df["correct"] == 1)].sort_values("conf_cal", ascending=False)),
+            ("Malignant Melanoma (Correctly Detected)", df[(df["true_label"] == 0) & (df["correct"] == 1)].sort_values("conf_cal", ascending=False)),
+            ("Rare Dermatofibroma (Baseline Failed, Ensemble Solved)", df[(df["true_label"] == 5) & (df["correct"] == 1)].sort_values("conf_cal", ascending=False)),
+            ("Ambiguous / High-Uncertainty Lesion (Should Refer)", df.sort_values("entropy", ascending=False)),
+            ("Difficult Misclassified Melanoma (Uncertain Error)", df[(df["true_label"] == 0) & (df["correct"] == 0)].sort_values("entropy", ascending=False)),
+        ]
+        for label, sub in queries:
+            if len(sub) > 0:
+                row = sub.iloc[0]
+                idx = int(row["sample_idx"])
+                presets[label] = {
+                    "sample_idx": idx,
+                    "path": str(derm_dir / ds.rel_paths[idx]),
+                    "true_label": int(row["true_label"]),
+                    "true_name": DEFAULT_CLASS_NAMES[int(row["true_label"])],
+                }
+        return presets
 
-    presets: dict[str, dict] = {}
-    queries = [
-        (
-            "Clear Benign Nevus (High Confidence)",
-            df[(df["true_label"] == 1) & (df["correct"] == 1)].sort_values("conf_cal", ascending=False),
-        ),
-        (
-            "Malignant Melanoma (Correctly Detected)",
-            df[(df["true_label"] == 0) & (df["correct"] == 1)].sort_values("conf_cal", ascending=False),
-        ),
-        (
-            "Rare Dermatofibroma (Baseline Failed, Ensemble Solved)",
-            df[(df["true_label"] == 5) & (df["correct"] == 1)].sort_values("conf_cal", ascending=False),
-        ),
-        (
-            "Ambiguous / High-Uncertainty Lesion (Should Refer)",
-            df.sort_values("entropy", ascending=False),
-        ),
-        (
-            "Difficult Misclassified Melanoma (Uncertain Error)",
-            df[(df["true_label"] == 0) & (df["correct"] == 0)].sort_values("entropy", ascending=False),
-        ),
-    ]
-
-    for label, sub in queries:
-        if len(sub) > 0:
-            row = sub.iloc[0]
-            idx = int(row["sample_idx"])
-            presets[label] = {
-                "sample_idx": idx,
-                "path": str(derm_dir / ds.rel_paths[idx]),
-                "true_label": int(row["true_label"]),
-                "true_name": DEFAULT_CLASS_NAMES[int(row["true_label"])],
+    if manifest_file.exists():
+        with manifest_file.open("r", encoding="utf-8") as f:
+            items = json.load(f)
+        return {
+            f"{it['title']} — {it['subtitle']}": {
+                "sample_idx": it["test_index"],
+                "path": str(bundled_dir / f"{it['id']}.jpg"),
+                "true_label": it["true_label_idx"],
+                "true_name": it["true_name"],
             }
-    return presets
+            for it in items
+            if (bundled_dir / f"{it['id']}.jpg").exists()
+        }
+    return {}
+
+
+@st.cache_data
+def load_benchmark_tables() -> dict[str, pd.DataFrame]:
+    """Load benchmark tables from outputs/tables/ locally or backend/assets/benchmarks/ in cloud."""
+    tables_dir = PROJECT_ROOT / "outputs" / "tables"
+    bundled_json = PROJECT_ROOT / "backend" / "assets" / "benchmarks" / "benchmarks.json"
+
+    result: dict[str, pd.DataFrame] = {}
+    csv_map = {
+        "ablation_ladder": "ablation_ladder.csv",
+        "uncertainty_comparison": "uncertainty_method_comparison.csv",
+        "mcnemar_tests": "mcnemar_tests.csv",
+    }
+    for key, fname in csv_map.items():
+        p = tables_dir / fname
+        if p.exists():
+            result[key] = pd.read_csv(p)
+
+    if len(result) < len(csv_map) and bundled_json.exists():
+        with bundled_json.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+        for key in csv_map:
+            if key not in result and key in payload:
+                result[key] = pd.DataFrame(payload[key])
+    return result
 
 
 def run_inference(
@@ -200,7 +227,7 @@ def run_inference(
                 model.eval()
                 logits = model(x) / float(member_t)
                 member_probs.append(F.softmax(logits, dim=-1).cpu().numpy())
-        stack = np.stack(member_probs, axis=0)  # (M, 1, 7)
+        stack = np.stack(member_probs, axis=0)
         mean_probs = np.mean(stack, axis=0)[0]
         pred_idx = int(np.argmax(mean_probs))
         return {
@@ -249,7 +276,7 @@ def render_prediction_card(
     """Render triage decision, reliability metrics, and class probability breakdown."""
     st.markdown(f"### {title}")
     if not result["loaded"]:
-        st.warning("One or more checkpoints not found — running with untrained weights (preview mode).")
+        st.warning("One or more checkpoints could not be loaded — running in preview mode.")
 
     accepted = result["confidence"] >= conf_threshold
     pred_idx = result["pred_idx"]
@@ -364,9 +391,9 @@ with tab_triage:
             meta = test_presets[choice]
             image = Image.open(meta["path"]).convert("RGB")
             true_label_name = meta["true_name"]
-            image_caption = f"MedIMeta Test Sample #{meta['sample_idx']} — {choice}"
+            image_caption = f"MedIMeta Test Sample #{meta['sample_idx']}"
         else:
-            st.info("Local `data/derm/` or test predictions CSV not found. Switch to Upload mode.")
+            st.info("No bundled test samples found. Switch to Upload mode.")
     else:
         uploaded = st.file_uploader("Upload a dermoscopic skin lesion image", type=["png", "jpg", "jpeg", "tiff"])
         if uploaded is not None:
@@ -407,65 +434,52 @@ with tab_triage:
 # TAB 2: CONTROLLED ABLATIONS & STATISTICAL EVIDENCE DASHBOARD
 # ==============================================================================
 with tab_dashboard:
-    tables_dir = PROJECT_ROOT / "outputs" / "tables"
+    bench_tables = load_benchmark_tables()
     fig_dir = PROJECT_ROOT / "outputs" / "figures"
 
     st.subheader("1. Single-Factor Ablation Ladder (B0 → R1 → R2 → R3/R3s)")
-    ladder_path = tables_dir / "ablation_ladder.csv"
-    if ladder_path.exists():
-        st.dataframe(pd.read_csv(ladder_path), width="stretch", hide_index=True)
+    if "ablation_ladder" in bench_tables:
+        st.dataframe(bench_tables["ablation_ladder"], width="stretch", hide_index=True)
 
     st.subheader("2. Uncertainty Method Comparison (Deterministic vs. MC Dropout vs. Deep Ensemble)")
-    unc_path = tables_dir / "uncertainty_method_comparison.csv"
-    if unc_path.exists():
-        st.dataframe(pd.read_csv(unc_path), width="stretch", hide_index=True)
+    if "uncertainty_comparison" in bench_tables:
+        st.dataframe(bench_tables["uncertainty_comparison"], width="stretch", hide_index=True)
 
     st.subheader("3. Paired McNemar Significance Tests vs. CS320 Baseline CNN")
-    mc_path = tables_dir / "mcnemar_tests.csv"
-    if mc_path.exists():
-        mc_df = pd.read_csv(mc_path)
+    if "mcnemar_tests" in bench_tables:
+        mc_df = bench_tables["mcnemar_tests"]
         st.dataframe(
             mc_df[mc_df["comparison"].str.contains("deep_ensemble|abl_r3s|resnet18_mc|improved_mc_cnn")],
             width="stretch",
             hide_index=True,
         )
 
-    st.subheader("4. Visual Evidence Gallery")
-    gallery_choice = st.selectbox(
-        "Inspect Report Figure",
-        [
-            "Difficult-Case Subset Comparison Across All Models",
-            "Risk–Coverage Comparison Across All Models",
-            "Training & Validation Curves",
-            "R3s Reliability: Before vs. After Temperature Scaling + MC25",
-            "Confusion Matrices: Baseline CNN vs. R3s ResNet18-MC",
-            "Deep Ensemble: Highest-Uncertainty Test Lesions",
-            "Deep Ensemble: Most Confident Errors (Failure Modes)",
-            "Dataset EDA: Class Imbalance & Representative Samples",
+    available_figures = {
+        "Difficult-Case Subset Comparison Across All Models": [fig_dir / "difficult_case_comparison.png"],
+        "Risk–Coverage Comparison Across All Models": [fig_dir / "all_models_risk_coverage.png"],
+        "Training & Validation Curves": [fig_dir / "training_curves.png"],
+        "R3s Reliability: Before vs. After Temperature Scaling + MC25": [
+            fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_before.png",
+            fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_after.png",
         ],
-    )
-
-    if gallery_choice == "Difficult-Case Subset Comparison Across All Models":
-        st.image(str(fig_dir / "difficult_case_comparison.png"), width="stretch")
-    elif gallery_choice == "Risk–Coverage Comparison Across All Models":
-        st.image(str(fig_dir / "all_models_risk_coverage.png"), width="stretch")
-    elif gallery_choice == "Training & Validation Curves":
-        st.image(str(fig_dir / "training_curves.png"), width="stretch")
-    elif gallery_choice == "R3s Reliability: Before vs. After Temperature Scaling + MC25":
-        c1, c2 = st.columns(2)
-        c1.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_before.png"), caption="Before Calibration (ECE = 0.0693)", width="stretch")
-        c2.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_after.png"), caption="After Temp Scaling + MC25 (ECE = 0.0486)", width="stretch")
-    elif gallery_choice == "Confusion Matrices: Baseline CNN vs. R3s ResNet18-MC":
-        c1, c2 = st.columns(2)
-        c1.image(str(fig_dir / "baseline_cnn_confusion_matrix.png"), caption="Baseline CNN (Macro F1 = 34.6%)", width="stretch")
-        c2.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_confusion_matrix.png"), caption="R3s ResNet18-MC (Macro F1 = 70.7%)", width="stretch")
-    elif gallery_choice == "Deep Ensemble: Highest-Uncertainty Test Lesions":
-        st.image(str(fig_dir / "deep_ensemble_highest_uncertainty_grid.png"), width="stretch")
-    elif gallery_choice == "Deep Ensemble: Most Confident Errors (Failure Modes)":
-        st.image(str(fig_dir / "deep_ensemble_confident_errors_grid.png"), width="stretch")
-    elif gallery_choice == "Dataset EDA: Class Imbalance & Representative Samples":
-        st.image(str(fig_dir / "eda_class_distribution.png"), width="stretch")
-        st.image(str(fig_dir / "eda_sample_grid.png"), width="stretch")
+        "Confusion Matrices: Baseline CNN vs. R3s ResNet18-MC": [
+            fig_dir / "baseline_cnn_confusion_matrix.png",
+            fig_dir / "abl_r3s_resnet_sqrtw_aug_confusion_matrix.png",
+        ],
+        "Deep Ensemble: Highest-Uncertainty Test Lesions": [fig_dir / "deep_ensemble_highest_uncertainty_grid.png"],
+        "Deep Ensemble: Most Confident Errors (Failure Modes)": [fig_dir / "deep_ensemble_confident_errors_grid.png"],
+    }
+    present_gallery = {k: v for k, v in available_figures.items() if all(p.exists() for p in v)}
+    if present_gallery:
+        st.subheader("4. Visual Evidence Gallery")
+        gallery_choice = st.selectbox("Inspect Report Figure", list(present_gallery.keys()))
+        imgs = present_gallery[gallery_choice]
+        if len(imgs) == 2:
+            c1, c2 = st.columns(2)
+            c1.image(str(imgs[0]), width="stretch")
+            c2.image(str(imgs[1]), width="stretch")
+        else:
+            st.image(str(imgs[0]), width="stretch")
 
 # ==============================================================================
 # TAB 3: METHODOLOGY, TEAM & DISCLAIMER
@@ -473,14 +487,15 @@ with tab_dashboard:
 with tab_about:
     st.subheader("System Pipeline & Reliability Criteria")
     st.markdown(
-        """
+        f"""
         **TrustSkin AI** addresses CS320 Project **P08 (Reliable Recognition of Difficult Skin Lesions)** on the
         standardized **MedIMeta Dermatoscopy** dataset (`11,720` images across 7 diagnostic classes, `58.3 : 1` class imbalance):
 
         1. **Strict Split Governance:** Trained strictly on `train` (`10,015`), model-selected and calibrated strictly on `val` (`193`), and evaluated once on `test` (`1,512`).
         2. **CS320 Reference Baseline:** 3-block scratch CNN (`32 → 64 → 128 → GAP → Linear(7)`), Cross-Entropy, Adam `1e-3`, 20 epochs.
         3. **Controlled Ablation Ladder:** Isolated transfer learning (`R1`), dermoscopy augmentation (`R2`), linear vs. square-root class weights (`R3` vs. `R3s`), and uncertainty estimation methods (`Deterministic` vs. `MC Dropout` vs. `3-Seed Deep Ensemble`).
-        4. **Calibration & Selective Triage:** Post-hoc Temperature Scaling + 3-Seed Deep Ensemble achieves **`ECE = 0.0204`**, **`Balanced Acc = 75.70%`**, **`Macro F1 = 74.58%`**, **`AURC = 0.0573`** (-57% selective risk), and **`93.6%` malignant-case safety** at 70% coverage (McNemar $p = 7.4 \\times 10^{-71}$ on `hard_6_non_nv`).
+        4. **Calibration & Selective Triage:** Post-hoc Temperature Scaling + 3-Seed Deep Ensemble achieves **`ECE = 0.0204`**, **`Balanced Acc = 75.70%`**, **`Macro F1 = 74.58%`**, **`AURC = 0.0573`** (-57% selective risk), and **`93.6%` malignant-case safety** at 70% coverage (McNemar $p = 7.4 \\times 10^{{-71}}$ on `hard_6_non_nv`).
+        5. **Hosted Model Weights:** Publicly archived on Hugging Face Hub (`{HF_MODEL_REPO}`).
 
         ### Group Members (NUST SEECS — BSAI-2k24)
         - **Alap Gohar (502082):** Dataset Preparation, EDA & Baseline CNN Development
