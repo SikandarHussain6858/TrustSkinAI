@@ -128,5 +128,5 @@
 ## Upcoming Phases Checklist
 - [x] **Phase 5A (Local Code & Statistical Rigor):** Fixed selective-threshold bug, added difficult-case McNemar + bootstrap evaluation, added R1/R2/R3s configs, ensemble script, and Phase 5 Colab notebook (17/17 tests passing).
 - [x] **Phase 5B (Google Colab GPU):** Ran R1, R2, R3s, seeds 43 & 44, and Deep Ensemble evaluation on Colab T4 and synced all 8 checkpoints + 59 figures locally.
-- [x] **Phase 5C (Final Polish & Submission Prep):** Updated `app/demo_app.py` (with 3-Seed Deep Ensemble), `report/TrustSkinAI_Technical_Report.md`, `docs/EXPERIMENT_RESULTS.md`, and `docs/VIVA_PREP.md`, and pushed final code to GitHub.
-- [ ] **Final Export:** Convert `report/TrustSkinAI_Technical_Report.md` to PDF/Word with embedded PNG figures from `outputs/figures/` for Week 15 submission & prepare Week 17 Viva slides from `docs/VIVA_PREP.md`.
+- [x] **Phase 5C (Final Polish & Submission Prep):** Updated `app/demo_app.py` (with 3-Seed Deep Ensemble + zero deprecation warnings), `README.md`, `report/TrustSkinAI_Technical_Report.md`, `docs/EXPERIMENT_RESULTS.md`, and `docs/VIVA_PREP.md`.
+- [x] **Final Export (`scripts/09_build_report_and_slides.py`):** Generated submission-ready `report/TrustSkinAI_Technical_Report.pdf` (10 sections with embedded figures & tables) and `report/TrustSkinAI_Presentation_Slides.pdf` (10-slide 16:9 widescreen Viva deck), verified all 17 tests pass, and pushed final submission to GitHub.

@@ -376,7 +376,7 @@ with tab_triage:
     if image is not None:
         img_col, res_col = st.columns([0.9, 2.1])
         with img_col:
-            st.image(image, caption=image_caption, use_container_width=True)
+            st.image(image, caption=image_caption, width="stretch")
             st.info(
                 "**Deep Ensemble Triage Guide (Test Set, ECE = 0.0204):**\n"
                 "- Threshold `0.49` → ~90% coverage, catches **34%** of malignant errors\n"
@@ -413,12 +413,12 @@ with tab_dashboard:
     st.subheader("1. Single-Factor Ablation Ladder (B0 → R1 → R2 → R3/R3s)")
     ladder_path = tables_dir / "ablation_ladder.csv"
     if ladder_path.exists():
-        st.dataframe(pd.read_csv(ladder_path), use_container_width=True, hide_index=True)
+        st.dataframe(pd.read_csv(ladder_path), width="stretch", hide_index=True)
 
     st.subheader("2. Uncertainty Method Comparison (Deterministic vs. MC Dropout vs. Deep Ensemble)")
     unc_path = tables_dir / "uncertainty_method_comparison.csv"
     if unc_path.exists():
-        st.dataframe(pd.read_csv(unc_path), use_container_width=True, hide_index=True)
+        st.dataframe(pd.read_csv(unc_path), width="stretch", hide_index=True)
 
     st.subheader("3. Paired McNemar Significance Tests vs. CS320 Baseline CNN")
     mc_path = tables_dir / "mcnemar_tests.csv"
@@ -426,7 +426,7 @@ with tab_dashboard:
         mc_df = pd.read_csv(mc_path)
         st.dataframe(
             mc_df[mc_df["comparison"].str.contains("deep_ensemble|abl_r3s|resnet18_mc|improved_mc_cnn")],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -446,26 +446,26 @@ with tab_dashboard:
     )
 
     if gallery_choice == "Difficult-Case Subset Comparison Across All Models":
-        st.image(str(fig_dir / "difficult_case_comparison.png"), use_container_width=True)
+        st.image(str(fig_dir / "difficult_case_comparison.png"), width="stretch")
     elif gallery_choice == "Risk–Coverage Comparison Across All Models":
-        st.image(str(fig_dir / "all_models_risk_coverage.png"), use_container_width=True)
+        st.image(str(fig_dir / "all_models_risk_coverage.png"), width="stretch")
     elif gallery_choice == "Training & Validation Curves":
-        st.image(str(fig_dir / "training_curves.png"), use_container_width=True)
+        st.image(str(fig_dir / "training_curves.png"), width="stretch")
     elif gallery_choice == "R3s Reliability: Before vs. After Temperature Scaling + MC25":
         c1, c2 = st.columns(2)
-        c1.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_before.png"), caption="Before Calibration (ECE = 0.0693)", use_container_width=True)
-        c2.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_after.png"), caption="After Temp Scaling + MC25 (ECE = 0.0486)", use_container_width=True)
+        c1.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_before.png"), caption="Before Calibration (ECE = 0.0693)", width="stretch")
+        c2.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_reliability_after.png"), caption="After Temp Scaling + MC25 (ECE = 0.0486)", width="stretch")
     elif gallery_choice == "Confusion Matrices: Baseline CNN vs. R3s ResNet18-MC":
         c1, c2 = st.columns(2)
-        c1.image(str(fig_dir / "baseline_cnn_confusion_matrix.png"), caption="Baseline CNN (Macro F1 = 34.6%)", use_container_width=True)
-        c2.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_confusion_matrix.png"), caption="R3s ResNet18-MC (Macro F1 = 70.7%)", use_container_width=True)
+        c1.image(str(fig_dir / "baseline_cnn_confusion_matrix.png"), caption="Baseline CNN (Macro F1 = 34.6%)", width="stretch")
+        c2.image(str(fig_dir / "abl_r3s_resnet_sqrtw_aug_confusion_matrix.png"), caption="R3s ResNet18-MC (Macro F1 = 70.7%)", width="stretch")
     elif gallery_choice == "Deep Ensemble: Highest-Uncertainty Test Lesions":
-        st.image(str(fig_dir / "deep_ensemble_highest_uncertainty_grid.png"), use_container_width=True)
+        st.image(str(fig_dir / "deep_ensemble_highest_uncertainty_grid.png"), width="stretch")
     elif gallery_choice == "Deep Ensemble: Most Confident Errors (Failure Modes)":
-        st.image(str(fig_dir / "deep_ensemble_confident_errors_grid.png"), use_container_width=True)
+        st.image(str(fig_dir / "deep_ensemble_confident_errors_grid.png"), width="stretch")
     elif gallery_choice == "Dataset EDA: Class Imbalance & Representative Samples":
-        st.image(str(fig_dir / "eda_class_distribution.png"), use_container_width=True)
-        st.image(str(fig_dir / "eda_sample_grid.png"), use_container_width=True)
+        st.image(str(fig_dir / "eda_class_distribution.png"), width="stretch")
+        st.image(str(fig_dir / "eda_sample_grid.png"), width="stretch")
 
 # ==============================================================================
 # TAB 3: METHODOLOGY, TEAM & DISCLAIMER
