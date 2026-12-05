@@ -1,0 +1,52 @@
+[
+  {
+    "id": "clear_nevus",
+    "title": "Clear Benign Nevus",
+    "subtitle": "High-confidence benign case (Ensemble & Baseline agree)",
+    "test_index": 339,
+    "true_label_idx": 1,
+    "true_code": "NV",
+    "true_name": "Melanocytic nevus",
+    "image_url": "/static/samples/clear_nevus.jpg"
+  },
+  {
+    "id": "malignant_melanoma",
+    "title": "Malignant Melanoma",
+    "subtitle": "High-risk malignant lesion detected by TrustSkin AI",
+    "test_index": 1292,
+    "true_label_idx": 0,
+    "true_code": "MEL",
+    "true_name": "Melanoma",
+    "image_url": "/static/samples/malignant_melanoma.jpg"
+  },
+  {
+    "id": "rare_dermatofibroma",
+    "title": "Rare Dermatofibroma",
+    "subtitle": "1.15% minority class \u2014 Baseline failed (0% recall), Ensemble solved",
+    "test_index": 1268,
+    "true_label_idx": 5,
+    "true_code": "DF",
+    "true_name": "Dermatofibroma",
+    "image_url": "/static/samples/rare_dermatofibroma.jpg"
+  },
+  {
+    "id": "ambiguous_uncertain",
+    "title": "Ambiguous High-Uncertainty Lesion",
+    "subtitle": "Visually overlapping lesion \u2014 should be referred to dermatologist",
+    "test_index": 343,
+    "true_label_idx": 0,
+    "true_code": "MEL",
+    "true_name": "Melanoma",
+    "image_url": "/static/samples/ambiguous_uncertain.jpg"
+  },
+  {
+    "id": "difficult_melanoma_error",
+    "title": "Difficult Misclassified Melanoma",
+    "subtitle": "High-entropy malignant error caught by selective referral at 70% coverage",
+    "test_index": 343,
+    "true_label_idx": 0,
+    "true_code": "MEL",
+    "true_name": "Melanoma",
+    "image_url": "/static/samples/difficult_melanoma_error.jpg"
+  }
+]
