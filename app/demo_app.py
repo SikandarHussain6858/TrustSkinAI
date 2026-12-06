@@ -1050,18 +1050,17 @@ elif screen == "report":
         pct = item["prob"] * 100.0
         pill = '<span class="ts-risk-pill">Needs Doctor Check</span>' if item["is_malignant"] else ""
         fill = "#F59E0B" if item["is_malignant"] else "#0D9488"
+        bar_w = min(100.0, max(1.5, pct))
         top3_parts.append(
-            f"""
-            <div class="ts-prob-item">
-                <div class="ts-prob-head">
-                    <span><strong>{item['friendly_name']}</strong>{pill}</span>
-                    <span style="font-weight: 700; color: #0F2942;">{pct:.1f}%</span>
-                </div>
-                <div class="ts-bar-track" style="height: 7px;">
-                    <div class="ts-bar-fill" style="width: {min(100.0, max(1.5, pct)):.1f}%; background: {fill};"></div>
-                </div>
-            </div>
-            """
+            f'<div class="ts-prob-item">'
+            f'<div class="ts-prob-head">'
+            f'<span><strong>{item["friendly_name"]}</strong>{pill}</span>'
+            f'<span style="font-weight: 700; color: #0F2942;">{pct:.1f}%</span>'
+            f'</div>'
+            f'<div class="ts-bar-track" style="height: 7px;">'
+            f'<div class="ts-bar-fill" style="width: {bar_w:.1f}%; background: {fill};"></div>'
+            f'</div>'
+            f'</div>'
         )
     top3_parts.append("</div>")
     st.markdown("".join(top3_parts), unsafe_allow_html=True)
